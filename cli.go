@@ -292,7 +292,10 @@ func runOneOff(args []string) int {
 		fmt.Fprintln(os.Stderr, "doze:", err)
 		return 1
 	}
-	defer a.Close()
+	defer func() {
+		a.Close()
+		warnHosts(syncHosts(c))
+	}()
 	warnHosts(syncHosts(c))
 	warnDomain(o.domain)
 
@@ -399,7 +402,11 @@ func byName(op string, args []string) error {
 	}
 	switch op {
 	case "unregister":
-		return c.Unregister(args[0])
+		if err := c.Unregister(args[0]); err != nil {
+			return err
+		}
+		warnHosts(syncHosts(c))
+		return nil
 	case "start":
 		return c.Start(args[0])
 	default:
@@ -427,7 +434,7 @@ func list() error {
 		if a.OneOff {
 			cmd = "(one-off run)"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.State, appURL(a.Name+".localhost", hp, sp), port, cmd)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.State, appURLs(a.Name, a.Domain, hp, sp), port, cmd)
 	}
 	return w.Flush()
 }

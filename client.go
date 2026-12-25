@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"time"
 )
@@ -138,5 +139,12 @@ func (a *ClientAttachment) SetPort(port int) error {
 	return a.enc.Encode(Request{Op: "port", Port: port})
 }
 
-// Close removes the route.
-func (a *ClientAttachment) Close() error { return a.conn.Close() }
+// Close removes the route and waits for the daemon to drop it.
+func (a *ClientAttachment) Close() error {
+	if uc, ok := a.conn.(*net.UnixConn); ok {
+		a.conn.SetDeadline(time.Now().Add(pingTimeout))
+		uc.CloseWrite()
+		io.Copy(io.Discard, a.conn)
+	}
+	return a.conn.Close()
+}

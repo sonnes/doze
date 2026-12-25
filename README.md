@@ -17,6 +17,8 @@ curl api.localhost/health     # doze starts the api, then sends the request
 go install github.com/sonnes/doze@latest
 ```
 
+Or download the `darwin-arm64` or `darwin-amd64` archive from [Releases](https://github.com/sonnes/doze/releases/latest) and place `doze` on your `PATH`.
+
 doze needs `lsof`. macOS includes it.
 
 Then run setup once:
@@ -68,6 +70,31 @@ direnv loads `.envrc` each time the app starts, so `apps.json` does not hold the
 The app stops after 30 minutes without requests. An open WebSocket counts as a request, so an open Vite tab keeps its app running.
 
 If the app exits or does not listen within 60 seconds, the proxy returns a 502 page with the last 40 lines of the log.
+
+## Git Worktrees and Agents
+
+Dots in `--name` create subdomains under `.localhost`. Keep the main checkout on `<app>.localhost` and register each git worktree on `<branch>.<app>.localhost` so branches stay registered side by side without port conflicts:
+
+```sh
+cd ~/work/web
+doze register pnpm dev                          # https://web.localhost
+
+cd ~/work/worktrees/login/web
+doze register --name login.web pnpm dev         # https://login.web.localhost
+doze unregister login.web                       # remove when the branch merges
+```
+
+Add this section to `AGENTS.md` or `CLAUDE.md` so coding agents use the `.localhost` URL instead of starting a second dev server in a terminal:
+
+```markdown
+## Dev Server
+
+doze serves this app at https://app.localhost. The first request starts the dev server, and it stops after 30 minutes without requests.
+
+- Use https://app.localhost instead of starting a second dev server in a terminal.
+- In a git worktree, register a subdomain with `doze register --name <branch>.app pnpm dev`, and run `doze unregister <branch>.app` when the branch merges.
+- Check state and port with `doze ls`, read logs with `doze logs <name>`, and restart with `doze stop <name>` so the next request starts it again.
+```
 
 ## Ports
 

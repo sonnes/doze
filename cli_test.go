@@ -66,7 +66,13 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) cmd(args ...string) *exec.Cmd {
 	cmd := exec.Command(e.bin, args...)
-	cmd.Env = append(os.Environ(), "DOZE_HOME="+e.home, "DOZE_ADDR=127.0.0.1:0", "DOZE_HTTPS_ADDR=127.0.0.1:0")
+	cmd.Env = append(
+		os.Environ(),
+		"DOZE_HOME="+e.home,
+		"DOZE_ADDR=127.0.0.1:0",
+		"DOZE_HTTPS_ADDR=127.0.0.1:0",
+		"DOZE_HOSTS_FILE="+filepath.Join(e.home, "hosts"),
+	)
 	cmd.Dir = e.t.TempDir()
 	return cmd
 }
@@ -298,5 +304,40 @@ func TestRegisterWithDomainUpdatesHostsFile(t *testing.T) {
 	run("hosts")
 	if data, _ := os.ReadFile(hosts); !strings.Contains(string(data), "127.0.0.1 api.dev.example.com\n") {
 		t.Fatalf("hosts file after doze hosts = %q", data)
+	}
+
+	if ls := run("ls"); !strings.Contains(ls, "api.dev.example.com") {
+		t.Fatalf("ls with domain = %q, want api.dev.example.com", ls)
+	}
+
+	run("unregister", "api")
+	if data, _ := os.ReadFile(hosts); strings.Contains(string(data), "api.dev.example.com") {
+		t.Fatalf("hosts file after unregister still has domain: %q", data)
+	}
+
+	oneOff := e.cmd("--name", "tmp", "--domain", "dev.example.com", helperPath(t))
+	oneOff.Env = append(oneOff.Env, "DOZE_HOSTS_FILE="+hosts)
+	oneOff.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := oneOff.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() { done <- oneOff.Wait() }()
+	eventually(t, "one-off domain serves and updates hosts", func() bool {
+		data, _ := os.ReadFile(hosts)
+		if !strings.Contains(string(data), "127.0.0.1 tmp.dev.example.com\n") {
+			return false
+		}
+		code, _ := e.get("tmp.dev.example.com")
+		return code == 200
+	})
+	syscall.Kill(-oneOff.Process.Pid, syscall.SIGINT)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("one-off did not exit after Ctrl-C")
+	}
+	if data, _ := os.ReadFile(hosts); strings.Contains(string(data), "tmp.dev.example.com") {
+		t.Fatalf("hosts file after one-off exit still has domain: %q", data)
 	}
 }
